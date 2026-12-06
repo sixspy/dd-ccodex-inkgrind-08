@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from backend.auth_session import require_user
 from backend.cut_stubs.slurry_barrel_source import BarrelSourceError, assert_barrel_base_ink_matches
 from backend.cut_stubs.swatch_before_lock import SwatchLockGateError, assert_swatch_before_formula_lock, swatch_delta_e
+from backend.cut_stubs.trial_batch_retail_tag import public_sale_code
 from backend.cut_stubs.wrong_tint_reversal import TintCorrectionError, assert_correction_mode_chosen
 from backend.sqlite_boot import Database, fetch_one, get_database
 
@@ -101,7 +102,15 @@ def compare_swatch(
         )
     db.conn.commit()
     sw = fetch_one(db.conn, "SELECT * FROM swatch_board WHERE lot_id=?", (body.lot_id,))
-    return {"swatch": sw, "approved": approved, "delta_e": delta}
+    # 通过章不等于转正：仍然按批次身份投影，试磨批次不对外显示色号。
+    identity = fetch_one(db.conn, "SELECT * FROM ink_lots WHERE id=?", (body.lot_id,))
+    return {
+        "swatch": sw,
+        "approved": approved,
+        "delta_e": delta,
+        "trial_batch": bool(identity["trial_batch"]) if identity else False,
+        "sale_color_code": public_sale_code(identity) if identity else None,
+    }
 
 
 class LockFormulaBody(BaseModel):

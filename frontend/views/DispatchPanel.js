@@ -6,6 +6,7 @@
       <div class="panel-page">
         <h2 style="margin-top:0">可调度队列</h2>
         <p class="lot-meta">仅可调度栏批次出现在此；试磨批次禁止标可售色号。</p>
+        <p v-if="warnTrial" class="error-banner">调度队列不包含试磨批次：它未办理转正，不应出现在发货栏。</p>
         <table class="table-mini panel-card" style="display:block;overflow:auto">
           <thead>
             <tr><th>批号</th><th>色相</th><th>标签</th><th>优先级</th><th>操作</th></tr>
@@ -30,10 +31,12 @@
     setup() {
       const queue = ref([]);
       const message = ref("");
+      const warnTrial = ref(false);
 
       async function load() {
         const data = await InkApi.dispatchQueue();
         queue.value = data.queue || [];
+        warnTrial.value = queue.value.some((row) => row.trial_batch);
       }
 
       async function markSale(row) {
@@ -54,7 +57,7 @@
       }
 
       onMounted(load);
-      return { queue, markSale, message };
+      return { queue, markSale, message, warnTrial };
     },
   });
 })(window);

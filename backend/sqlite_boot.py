@@ -387,6 +387,7 @@ class Database:
     def __init__(self, path: str | None = None) -> None:
         self.path = path or DEFAULT_DB
         self._conn = connect(self.path)
+        self.write_lock = threading.RLock()
         ensure_bootstrap(self._conn)
 
     @property
@@ -401,6 +402,22 @@ class Database:
         except Exception:
             self._conn.rollback()
             raise
+
+    @contextmanager
+    def write_transaction(self) -> Generator[sqlite3.Connection, None, None]:
+        """串行化读-判-写：同进程加锁，跨进程用 BEGIN IMMEDIATE 占写锁。
+
+        可售色号与试磨身份必须在同一事务里判定，避免并发双请求各自通过检查后
+        先后覆盖，导致两人同时把一个试磨批次打成可售。
+        """
+        with self.write_lock:
+            try:
+                self._conn.execute("BEGIN IMMEDIATE")
+                yield self._conn
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                raise
 
     def close(self) -> None:
         self._conn.close()

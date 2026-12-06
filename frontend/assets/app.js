@@ -66,8 +66,11 @@ const LotDrawer = {
           <span class="tag" :class="lot.viscosity_pass ? 'ok' : 'warn'">粘度</span>
           <span class="tag" :class="lot.swatch_compared ? 'ok' : 'warn'">色样</span>
           <span class="tag" :class="lot.release_stamped ? 'ok' : 'warn'">双戳</span>
+          <span v-if="lot.trial_batch" class="tag trial">试磨·未转正</span>
         </div>
-        <p class="lot-meta">Hegman {{ lot.fineness_hegman ?? '—' }} · 试磨 {{ lot.trial_batch ? '是' : '否' }}</p>
+        <p class="lot-meta">Hegman {{ lot.fineness_hegman ?? '—' }} · 试磨 {{ lot.trial_batch ? '是' : '否' }}
+          <span v-if="lot.trial_batch">· 配方锁定不等于可售，可售色号 {{ lot.sale_color_code || '未赋' }}</span>
+        </p>
       </div>
       <div class="drawer-section">
         <h3>细度录入</h3>
@@ -140,6 +143,7 @@ const MotionCard = {
         <span class="tag" :class="columnAccent(card.board_column)">{{ card.board_column }}</span>
         <span v-if="card.trial_batch" class="tag trial">试磨</span>
         <span v-if="card.formula_locked" class="tag ok">已锁配方</span>
+        <span v-if="card.trial_batch && card.board_column === '可调度'" class="tag warn">未转正·不可售</span>
       </div>
       <div class="card-actions" @click.stop>
         <button class="btn primary" @click="$emit('advance')">移入下一栏</button>

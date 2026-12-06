@@ -12,6 +12,7 @@ from backend.auth_session import require_user
 from backend.cut_stubs.fineness_block_release import FinenessGateError, assert_fineness_before_release
 from backend.cut_stubs.release_dual_stamp import DualStampError, assert_dual_stamp_on_release
 from backend.cut_stubs.swatch_before_lock import SwatchLockGateError
+from backend.cut_stubs.trial_batch_retail_tag import public_marked_retail, public_sale_code
 from backend.sqlite_boot import (
     BOARD_COLUMNS,
     Database,
@@ -43,6 +44,9 @@ def lot_card(conn, lot_id: int) -> dict[str, Any]:
         return {}
     sw = fetch_one(conn, "SELECT * FROM swatch_board WHERE lot_id=?", (lot_id,))
     disp = fetch_one(conn, "SELECT * FROM dispatch_slots WHERE lot_id=?", (lot_id,))
+    if disp:
+        # 试磨身份不展示零售标记；历史脏数据在读取层也一并投影掉
+        disp = {**disp, "marked_retail": 1 if public_marked_retail({**lot, **disp}) else 0}
     feeds = fetch_all(
         conn,
         "SELECT * FROM feed_registrations WHERE lot_id=? ORDER BY id DESC LIMIT 5",
@@ -60,7 +64,7 @@ def lot_card(conn, lot_id: int) -> dict[str, Any]:
         "board_column": lot["board_column"],
         "kettle_no": lot["kettle_no"],
         "trial_batch": bool(lot["trial_batch"]),
-        "sale_color_code": lot["sale_color_code"],
+        "sale_color_code": public_sale_code(lot),
         "formula_locked": bool(lot["formula_locked"]),
         "lock_effective_at": lot["lock_effective_at"],
         "fineness_pass": bool(lot["fineness_pass"]),

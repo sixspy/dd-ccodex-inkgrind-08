@@ -9,7 +9,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from backend.auth_session import require_user
-from backend.cut_stubs.trial_batch_retail_tag import TrialRetailError, assert_trial_not_marked_retail, dispatch_label
+from backend.cut_stubs.trial_batch_retail_tag import (
+    TrialRetailError,
+    assert_trial_not_marked_retail,
+    dispatch_label,
+    public_marked_retail,
+    public_sale_code,
+)
 from backend.sqlite_boot import Database, fetch_all, fetch_one, get_database
 
 router = APIRouter(prefix="/api/dispatch", tags=["dispatch"])
@@ -44,8 +50,8 @@ def dispatch_queue(
                 "label": dispatch_label(row),
                 "priority": row["priority"],
                 "schedulable": bool(row["schedulable"]),
-                "marked_retail": bool(row["marked_retail"]),
-                "sale_color_code": row["sale_color_code"],
+                "marked_retail": public_marked_retail(row),
+                "sale_color_code": public_sale_code(row),
                 "trial_batch": bool(row["trial_batch"]),
             }
         )
@@ -64,26 +70,36 @@ def mark_retail(
     user: dict[str, Any] = Depends(require_user),
     db: Database = Depends(get_database),
 ) -> dict[str, Any]:
-    lot = fetch_one(db.conn, "SELECT * FROM ink_lots WHERE id=?", (body.lot_id,))
-    if not lot:
-        raise HTTPException(status_code=404, detail="批次不存在")
-    try:
-        assert_trial_not_marked_retail(lot, body.mark_retail)
-    except TrialRetailError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    db.conn.execute(
-        """
-        UPDATE ink_lots SET sale_color_code=?, updated_at=? WHERE id=?
-        """,
-        (body.sale_color_code, _now(), body.lot_id),
-    )
-    db.conn.execute(
-        """
-        UPDATE dispatch_slots SET marked_retail=? WHERE lot_id=?
-        """,
-        (1 if body.mark_retail else 0, body.lot_id),
-    )
-    db.conn.commit()
+    # 读-判-写必须同一事务：试磨身份与可售色号合在一笔里落账。
+    with db.write_transaction() as conn:
+        lot = fetch_one(conn, "SELECT * FROM ink_lots WHERE id=?", (body.lot_id,))
+        if not lot:
+            raise HTTPException(status_code=404, detail="批次不存在")
+        try:
+            assert_trial_not_marked_retail(lot, body.mark_retail)
+        except TrialRetailError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        slot = fetch_one(conn, "SELECT * FROM dispatch_slots WHERE lot_id=?", (body.lot_id,))
+        if (
+            body.mark_retail
+            and slot
+            and slot["marked_retail"]
+            and lot["sale_color_code"]
+            and lot["sale_color_code"] != body.sale_color_code
+        ):
+            raise HTTPException(status_code=409, detail="该批次已由另一请求标定可售色号")
+        conn.execute(
+            """
+            UPDATE ink_lots SET sale_color_code=?, updated_at=? WHERE id=?
+            """,
+            (body.sale_color_code, _now(), body.lot_id),
+        )
+        conn.execute(
+            """
+            UPDATE dispatch_slots SET marked_retail=? WHERE lot_id=?
+            """,
+            (1 if body.mark_retail else 0, body.lot_id),
+        )
     return {"lot_id": body.lot_id, "sale_color_code": body.sale_color_code}
 
 
